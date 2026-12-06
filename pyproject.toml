@@ -1,0 +1,17 @@
+[project]
+name = "ai-resume-screening-system"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "Rakesh Meesala", email = "rakeshmeesala95535@gmailcom" }
+]
+requires-python = ">=3.13"
+dependencies = []
+
+[project.scripts]
+ai-resume-screening-system = "ai_resume_screening_system:main"
+
+[build-system]
+requires = ["uv_build>=0.12.1,<0.13.0"]
+build-backend = "uv_build"
