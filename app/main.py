@@ -5,8 +5,9 @@ from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from app.api.auth import router as auth_router
 from app.database.session import Base, engine, get_db
-from app.models.candidate import Candidate
+from app.models import Candidate, User  # noqa: F401
 from app.schemas.candidate import CandidateCreate, CandidateResponse
 
 
@@ -23,6 +24,8 @@ app = FastAPI(
     version="1.0.0",
     lifespan=lifespan,
 )
+
+app.include_router(auth_router)
 
 
 @app.get("/")
