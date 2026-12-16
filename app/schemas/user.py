@@ -12,6 +12,20 @@ class UserCreate(BaseModel):
     password: str = Field(min_length=8, max_length=128)
 
 
+class UserLogin(BaseModel):
+    """Request schema for user login."""
+
+    email: EmailStr
+    password: str = Field(min_length=1, max_length=128)
+
+
+class TokenResponse(BaseModel):
+    """Response schema returning a JWT bearer access token."""
+
+    access_token: str
+    token_type: str = "bearer"
+
+
 class UserResponse(BaseModel):
     """Public response schema for a registered user (excludes password hash)."""
 

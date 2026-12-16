@@ -2,6 +2,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, HTTPException, status
 from sqlalchemy import select
+from app.api.resumes import router as resumes_router
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -26,6 +27,13 @@ app = FastAPI(
 )
 
 app.include_router(auth_router)
+app.include_router(auth_router)
+
+app.include_router(
+    resumes_router,
+    prefix="/resumes",
+    tags=["Resumes"],
+)
 
 
 @app.get("/")
