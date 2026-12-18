@@ -1,13 +1,32 @@
+
 # Python-generated files
 __pycache__/
-*.py[oc]
+*.py[cod]
+*.egg-info/
 build/
 dist/
 wheels/
-*.egg-info
 
 # Virtual environments
-.venv
+.venv/
+venv/
 
-# Environment variables
+# Environment variables and secrets
 .env
+.env.*
+
+# Uploaded resumes and database backups
+uploads/
+backups/
+uploaded_resume_check.png
+
+# Test artifacts
+.pytest_cache/
+.coverage
+htmlcov/
+
+# IDE and operating system files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

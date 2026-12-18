@@ -1,14 +1,17 @@
+
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, HTTPException, status
 from sqlalchemy import select
-from app.api.resumes import router as resumes_router
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.api.auth import router as auth_router
+from app.api.resumes import router as resumes_router
+from app.api.job_descriptions import router as job_descriptions_router
+
 from app.database.session import Base, engine, get_db
-from app.models import Candidate, User  # noqa: F401
+from app.models import Candidate, User, JobDescription  # noqa: F401
 from app.schemas.candidate import CandidateCreate, CandidateResponse
 
 
@@ -26,13 +29,20 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-app.include_router(auth_router)
+
+# Register API routers
 app.include_router(auth_router)
 
 app.include_router(
     resumes_router,
     prefix="/resumes",
     tags=["Resumes"],
+)
+
+app.include_router(
+    job_descriptions_router,
+    prefix="/job-descriptions",
+    tags=["Job Descriptions"],
 )
 
 
@@ -51,11 +61,13 @@ def create_candidate(
     db: Session = Depends(get_db),
 ):
     db_candidate = Candidate(**candidate.model_dump())
+
     try:
         db.add(db_candidate)
         db.commit()
         db.refresh(db_candidate)
         return db_candidate
+
     except SQLAlchemyError as exc:
         db.rollback()
         raise HTTPException(
@@ -68,6 +80,7 @@ def create_candidate(
 def get_candidates(db: Session = Depends(get_db)):
     try:
         return db.scalars(select(Candidate)).all()
+
     except SQLAlchemyError as exc:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
