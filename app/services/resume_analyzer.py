@@ -1,4 +1,3 @@
-
 import re
 from datetime import date
 
@@ -108,8 +107,7 @@ def extract_education(text: str) -> dict:
 
     # Extract college or university.
     college_pattern = re.compile(
-        r"^(.+?(?:College|University|Institute)"
-        r"(?:[,.].*)?)$",
+        r"^(.+\b(?:College|University|Institute)\b.*)$",
         re.IGNORECASE,
     )
 
@@ -126,7 +124,7 @@ def extract_education(text: str) -> dict:
 
 
 def extract_experience(text: str) -> dict:
-    """Extract employment date ranges and estimate experience duration."""
+    """Extract employment dates and calculate non-overlapping experience."""
 
     experience = {
         "experience_years": 0,
@@ -141,7 +139,7 @@ def extract_experience(text: str) -> dict:
 
     date_pattern = re.compile(
         rf"\b({month_pattern})\s+(\d{{4}})\s*[-–—]\s*"
-        rf"({month_pattern}\s+\d{{4}}|Present|Current)\b",
+        rf"((?:{month_pattern})\s+\d{{4}}|Present|Current)\b",
         re.IGNORECASE,
     )
 
@@ -151,43 +149,46 @@ def extract_experience(text: str) -> dict:
         "sep": 9, "oct": 10, "nov": 11, "dec": 12,
     }
 
-    total_months = 0
+    intervals = []
 
     for match in date_pattern.finditer(text):
-        start_month = match.group(1)[:3].lower()
+        start_month = month_numbers[match.group(1)[:3].lower()]
         start_year = int(match.group(2))
         end_text = match.group(3)
 
-        start_date = date(
-            start_year,
-            month_numbers[start_month],
-            1,
-        )
+        start = start_year * 12 + start_month - 1
 
         if end_text.lower() in {"present", "current"}:
-            end_date = date.today()
+            end = date.today().year * 12 + date.today().month - 1
         else:
             end_month_text, end_year_text = end_text.split()
+            end_month = month_numbers[end_month_text[:3].lower()]
+            end_year = int(end_year_text)
 
-            end_date = date(
-                int(end_year_text),
-                month_numbers[end_month_text[:3].lower()],
-                1,
-            )
+            end = end_year * 12 + end_month - 1
 
-        if end_date < start_date:
+        if end < start:
             continue
 
-        months = (
-            (end_date.year - start_date.year) * 12
-            + end_date.month - start_date.month
-        )
-
-        total_months += months
+        intervals.append((start, end))
         experience["employment_dates"].append(match.group(0))
 
-    experience["experience_years"] = round(
-        total_months / 12, 1
-    )
+    intervals.sort()
+
+    total_months = 0
+
+    if intervals:
+        current_start, current_end = intervals[0]
+
+        for start, end in intervals[1:]:
+            if start <= current_end + 1:
+                current_end = max(current_end, end)
+            else:
+                total_months += current_end - current_start + 1
+                current_start, current_end = start, end
+
+        total_months += current_end - current_start + 1
+
+    experience["experience_years"] = round(total_months / 12, 1)
 
     return experience

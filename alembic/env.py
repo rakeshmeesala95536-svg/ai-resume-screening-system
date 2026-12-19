@@ -5,7 +5,7 @@ from alembic import context
 
 from app.core.config import settings
 from app.database.session import Base, engine
-from app.models import Candidate, User, Resume
+from app.models import Candidate, JobDescription, Resume, User  # noqa: F401
 
 config = context.config
 

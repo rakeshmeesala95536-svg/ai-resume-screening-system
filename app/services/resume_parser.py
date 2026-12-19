@@ -1,7 +1,9 @@
 
+import io
+from pathlib import Path
+
 import pymupdf
 from docx import Document
-from pathlib import Path
 
 
 TESSDATA_PATH = r"C:\Program Files\Tesseract-OCR\tessdata"
@@ -14,102 +16,126 @@ def extract_text_from_pdf(file_path: str) -> str:
 
     extracted_pages = []
 
-    with pymupdf.open(file_path) as pdf:
-        for page in pdf:
+    try:
+        pdf_bytes = Path(file_path).read_bytes()
+        with pymupdf.open(stream=pdf_bytes, filetype="pdf") as pdf:
+            for page in pdf:
 
-            # First, extract normal PDF text.
-            normal_text = page.get_text("text").strip()
+                # First, extract normal PDF text.
+                normal_text = page.get_text("text").strip()
 
-            education_indicators = [
-                "education",
-                "b.tech",
-                "b.e.",
-                "degree",
-                "cgpa",
-                "university",
-                "college",
-            ]
+                education_indicators = [
+                    "education",
+                    "b.tech",
+                    "b.e.",
+                    "degree",
+                    "cgpa",
+                    "university",
+                    "college",
+                ]
 
-            normal_lower = normal_text.lower()
+                normal_lower = normal_text.lower()
 
-            needs_ocr = (
-                len(normal_text) < 100
-                or not any(
-                    indicator in normal_lower
-                    for indicator in education_indicators
+                needs_ocr = (
+                    len(normal_text) < 100
+                    or not any(
+                        indicator in normal_lower
+                        for indicator in education_indicators
+                    )
                 )
-            )
 
-            if needs_ocr:
-                try:
-                    text_page = page.get_textpage_ocr(
-                        language="eng",
-                        dpi=300,
-                        full=True,
-                        tessdata=TESSDATA_PATH,
-                    )
-
-                    ocr_text = page.get_text(
-                        textpage=text_page
-                    ).strip()
-
-                    ocr_lower = ocr_text.lower()
-
-                    # Check whether OCR recovered education details.
-                    ocr_has_education = (
-                        "education" in ocr_lower
-                        and any(
-                            indicator in ocr_lower
-                            for indicator in [
-                                "b.tech",
-                                "b.e.",
-                                "degree",
-                            ]
+                if needs_ocr:
+                    try:
+                        text_page = page.get_textpage_ocr(
+                            language="eng",
+                            dpi=300,
+                            full=True,
+                            tessdata=TESSDATA_PATH,
                         )
-                    )
 
-                    normal_has_education = (
-                        "education" in normal_lower
-                        and any(
-                            indicator in normal_lower
-                            for indicator in [
-                                "b.tech",
-                                "b.e.",
-                                "degree",
-                            ]
+                        ocr_text = page.get_text(
+                            textpage=text_page
+                        ).strip()
+
+                        ocr_lower = ocr_text.lower()
+
+                        # Check whether OCR recovered education details.
+                        ocr_has_education = (
+                            "education" in ocr_lower
+                            and any(
+                                indicator in ocr_lower
+                                for indicator in [
+                                    "b.tech",
+                                    "b.e.",
+                                    "degree",
+                                ]
+                            )
                         )
-                    )
 
-                    # Prefer OCR if it recovers missing education.
-                    if ocr_has_education and not normal_has_education:
-                        normal_text = ocr_text
+                        normal_has_education = (
+                            "education" in normal_lower
+                            and any(
+                                indicator in normal_lower
+                                for indicator in [
+                                    "b.tech",
+                                    "b.e.",
+                                    "degree",
+                                ]
+                            )
+                        )
 
-                    elif len(ocr_text) > len(normal_text):
-                        normal_text = ocr_text
+                        # Prefer OCR if it recovers missing education.
+                        if ocr_has_education and not normal_has_education:
+                            normal_text = ocr_text
 
-                except Exception as error:
-                    raise RuntimeError(
-                        f"OCR failed on a PDF page: {error}"
-                    ) from error
+                        elif len(ocr_text) > len(normal_text):
+                            normal_text = ocr_text
 
-            extracted_pages.append(normal_text)
+                    except Exception as error:
+                        # Keep already extracted selectable text if OCR is unavailable.
+                        if not normal_text:
+                            raise ValueError(
+                                f"OCR failed on a PDF page: {error}"
+                            ) from error
+
+                extracted_pages.append(normal_text)
+    except ValueError:
+        raise
+    except Exception as error:
+        raise ValueError(f"Could not read PDF file: {error}") from error
 
     return "\n\n".join(extracted_pages).strip()
 
 
 
 def extract_text_from_docx(file_path: str) -> str:
-    """Extract text from a DOCX resume."""
+    """Extract text from paragraphs and tables of a DOCX resume."""
 
-    document = Document(file_path)
+    try:
+        docx_bytes = Path(file_path).read_bytes()
+        document = Document(io.BytesIO(docx_bytes))
+    except Exception as error:
+        raise ValueError(f"Could not read DOCX file: {error}") from error
 
-    paragraphs = [
-        paragraph.text
+    lines = [
+        paragraph.text.strip()
         for paragraph in document.paragraphs
         if paragraph.text.strip()
     ]
 
-    return "\n".join(paragraphs).strip()
+    seen_cells = set()
+    for table in document.tables:
+        for row in table.rows:
+            for cell in row.cells:
+                if cell._tc in seen_cells:
+                    continue
+                seen_cells.add(cell._tc)
+                for paragraph in cell.paragraphs:
+                    cell_text = paragraph.text.strip()
+                    if cell_text:
+                        lines.append(cell_text)
+
+    return "\n".join(lines).strip()
 
 
 def extract_resume_text(file_path: str) -> str:

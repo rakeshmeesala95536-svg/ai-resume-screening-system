@@ -1,61 +1,71 @@
 # AI Resume Screening System
 
-A backend API built with **FastAPI**, **SQLAlchemy**, and **PostgreSQL** for automating resume ingestion, text extraction, structured candidate profiling, and user authentication.
+A full-stack resume screening and candidate ranking platform built with **FastAPI**, **SQLAlchemy**, **PostgreSQL**, and **React (Vite + TypeScript)**. It automates PDF/DOCX resume ingestion, rule-based skill/education/experience extraction, job requirement parsing, and transparent candidate-to-job scoring and ranking.
 
 ---
 
 ## Project Overview
 
-Recruiting teams often spend significant time manually reviewing PDF and DOCX resumes to identify candidate skills, education, and work history. The **AI Resume Screening System** automates the initial stages of resume processing by providing a RESTful API that:
+Recruiting teams often spend significant time manually reading resumes to verify skills, education, and work experience against job requirements. This application streamlines the workflow by providing:
 
-- Manages user registration and JWT-based authentication.
-- Creates and retrieves candidate profiles.
-- Accepts PDF and DOCX resume uploads (up to 5 MB), extracts raw text, and parses technical skills, education details, and employment duration.
-- Persists candidate and resume metadata in PostgreSQL for downstream evaluation and ranking.
+- **User Authentication:** JWT-based registration, login, and session verification with Argon2 password hashing.
+- **Candidate & Resume Ingestion:** Candidate profile management plus `.pdf` and `.docx` resume uploads (up to 5 MB), text extraction (selectable PDF, Tesseract OCR fallback, and DOCX paragraphs/tables), canonical technical skill matching, education extraction, and non-overlapping employment duration estimation.
+- **Job Description Parsing:** Job posting creation with automatic keyword-based required skill extraction.
+- **Explainable Matching & Ranking Engine:** Deterministic scoring comparing candidate skills and experience against job requirements using a transparent default formula (**70% skills + 30% experience**), safe handling of empty skills or missing experience criteria, matched/missing skill breakdowns, and sorted candidate rankings.
+- **Recruiter Dashboard (React):** Interactive UI for login/registration, dashboard analytics, candidate management, drag-and-drop resume upload, job management, and visual score/skill gap inspection.
 
 ---
 
 ## Features
 
-### Currently Implemented
-- **Authentication & Authorization (`app/api/auth.py`)**
-  - User registration with email normalization and Argon2 password hashing (`pwdlib[argon2]`).
-  - User login returning signed JWT bearer access tokens (`PyJWT`).
-  - Protected `/auth/me` endpoint for retrieving the authenticated user.
+### Backend (`app/`)
+- **Authentication (`app/api/auth.py`, `app/core/security.py`)**
+  - User registration (`POST /auth/register`) with email normalization and Argon2 hashing (`pwdlib[argon2]`).
+  - Login (`POST /auth/login`) returning signed `HS256` JWT bearer tokens (`PyJWT`).
+  - Session verification (`GET /auth/me`) protected by `get_current_user`.
 - **Candidate Management (`app/main.py`)**
-  - Create candidate profiles (`POST /candidates`) and list all candidates (`GET /candidates`).
-- **Resume Upload & Validation (`app/api/resumes.py`)**
-  - Upload `.pdf` and `.docx` resumes (`POST /resumes/upload`) with file extension, non-empty, and 5 MB size validation.
-  - Unique UUID-based file storage under `uploads/resumes/`.
-- **Resume Text Extraction (`app/services/resume_parser.py`)**
-  - PDF text extraction via **PyMuPDF** (`pymupdf`).
-  - DOCX paragraph extraction via **python-docx**.
-- **Skill, Education & Experience Extraction**
-  - Canonical technical skill matching across 40+ skill aliases (`app/services/skill_extractor.py`) and automatic deduplicated merging into the candidate's `skills` list.
-  - Regex-based extraction of education details (`degree`, `college`, `graduation_year`, `cgpa`) and employment date ranges / estimated `experience_years` (`app/services/resume_analyzer.py`).
-- **Database & Migrations**
-  - SQLAlchemy 2.x ORM models (`Candidate`, `User`, `Resume`) with PostgreSQL (`psycopg`).
-  - Alembic configured in `alembic/env.py` with `connect_timeout=5` in `app/database/session.py`.
+  - Create candidates (`POST /candidates`), list candidates (`GET /candidates`), and inspect a candidate (`GET /candidates/{candidate_id}`).
+- **Resume Upload & Extraction (`app/api/resumes.py`, `app/services/`)**
+  - Upload `.pdf` and `.docx` resumes (`POST /resumes/upload?candidate_id=...`) with file extension, non-empty, and 5 MB size validation.
+  - Extract text using **PyMuPDF** (`pymupdf`) with Tesseract OCR fallback and **python-docx** (paragraphs and tables).
+  - Match 41 canonical skills via regex alias patterns (`app/services/skill_extractor.py`) and deduplicate onto `candidate.skills`.
+  - Extract structured education (`degree`, `college`, `graduation_year`, `cgpa`) and non-overlapping employment dates / `experience_years` (`app/services/resume_analyzer.py`).
+  - List all resumes (`GET /resumes/`), candidate resumes (`GET /resumes/candidate/{candidate_id}`), and resume details (`GET /resumes/{resume_id}`).
+- **Job Description Management (`app/api/job_descriptions.py`)**
+  - Create job descriptions (`POST /job-descriptions/`) with automatic canonical skill extraction from the description text.
+  - List job descriptions (`GET /job-descriptions/`) and retrieve individual jobs (`GET /job-descriptions/{job_id}`).
+- **Deterministic Matching & Candidate Ranking (`app/services/matcher.py`, `app/api/matching.py`)**
+  - Evaluates candidate skills (with canonical alias normalization) against job-required skills to identify `matched_skills`, `missing_skills`, and `extra_skills`.
+  - Resolves candidate experience from both profile `experience_years` and parsed resume `experience` records, comparing against `min_experience_years`.
+  - Calculates an explainable overall match percentage (`0.70 * skill_score + 0.30 * experience_score` by default; customizable weights supported).
+  - Handles missing experience requirements (`min_experience_years = None` shifts to 100% skill evaluation) and empty skill lists safely without division errors.
+  - Ranks candidates deterministically highest match score first (`POST /matching/jobs/{job_id}`, `GET /matching/jobs/{job_id}/ranked`) and evaluates an individual candidate across all jobs (`GET /matching/candidates/{candidate_id}`) or a specific job (`GET /matching/jobs/{job_id}/candidates/{candidate_id}`).
 
-### Planned / In Progress
-- Persisting `education` and `experience` JSON fields via an Alembic migration (`Resume` model already defines both columns; migration pending).
-- Full candidate CRUD (update/delete) and resume listing/retrieval endpoints.
-- Job description ingestion and parsing.
-- AI/LLM-based resume-to-job matching, scoring, and candidate ranking.
-- Frontend dashboard and production deployment.
+### Frontend (`frontend/`)
+- **Login & Registration:** JWT-authenticated portal integrated with `/auth/login`, `/auth/register`, and `/auth/me`.
+- **Recruiting Dashboard:** Live candidate, job, resume, and skill demand statistics with quick screening actions.
+- **Candidate Management:** Searchable directory, candidate creation form, parsed resume viewer, and per-candidate job match inspector.
+- **Resume Upload:** Drag-and-drop PDF/DOCX uploader with client-side validation and instant display of extracted skills, education, experience, and raw text.
+- **Job Descriptions:** Create job postings, inspect auto-extracted required skills, and launch candidate screening directly.
+- **Screening & Ranking:** Visual SVG match gauges, skill/experience breakdown bars, interactive weight sliders, minimum score filter, green/red matched and missing skill badges, and plain-English formula explanations.
 
 ---
 
 ## Technology Stack
 
+### Backend
 - **Language:** Python 3.13+
 - **Web Framework:** FastAPI (`fastapi[standard]`)
-- **Database:** PostgreSQL
-- **ORM & Migrations:** SQLAlchemy, Alembic, `psycopg[binary]`
-- **Configuration:** `pydantic-settings`, `python-dotenv`
-- **Security & Auth:** `PyJWT`, `pwdlib[argon2]`
-- **Document Parsing:** `pymupdf` (PDF), `python-docx` (DOCX), `python-multipart` (file uploads)
+- **Database & ORM:** PostgreSQL, SQLAlchemy 2.x, Alembic, `psycopg[binary]`
+- **Validation & Config:** Pydantic v2, `pydantic-settings`, `python-dotenv`
+- **Security:** `PyJWT`, `pwdlib[argon2]`
+- **Document Parsing:** `pymupdf` (PDF + Tesseract OCR), `python-docx` (DOCX), `python-multipart`
 - **Package Manager:** `uv`
+
+### Frontend
+- **Framework:** React 19 + TypeScript + Vite
+- **Icons:** `lucide-react`
+- **Styling:** Custom CSS design system (`frontend/src/styles/global.css`)
 
 ---
 
@@ -66,41 +76,60 @@ ai-resume-screening-system/
 ├── alembic/
 │   ├── versions/                  # Database migration scripts
 │   ├── env.py                     # Alembic environment wired to Base & engine
-│   └── script.py.mako             # Migration file template
+│   └── script.py.mako             # Migration template
 ├── app/
 │   ├── api/
 │   │   ├── auth.py                # /auth/register, /auth/login, /auth/me
-│   │   ├── deps.py                # FastAPI dependencies (current user auth)
-│   │   └── resumes.py             # /resumes/upload endpoint
+│   │   ├── deps.py                # JWT Bearer auth dependency
+│   │   ├── job_descriptions.py    # /job-descriptions endpoints
+│   │   ├── matching.py            # /matching endpoints (job ranking & candidate matches)
+│   │   └── resumes.py             # /resumes endpoints (upload & retrieval)
 │   ├── core/
-│   │   ├── config.py              # Pydantic Settings loaded from .env
-│   │   └── security.py            # Argon2 hashing & JWT token utilities
+│   │   ├── config.py              # Settings loaded from .env
+│   │   └── security.py            # Argon2 password hashing & JWT utilities
 │   ├── database/
 │   │   └── session.py             # SQLAlchemy engine, SessionLocal, Base, get_db
 │   ├── models/
 │   │   ├── candidate.py           # Candidate ORM model
+│   │   ├── job_description.py     # JobDescription ORM model
 │   │   ├── resume.py              # Resume ORM model
 │   │   └── user.py                # User ORM model
 │   ├── schemas/
-│   │   ├── candidate.py           # Pydantic schemas for candidates
-│   │   └── user.py                # Pydantic schemas for users & tokens
+│   │   ├── candidate.py           # Candidate request/response schemas
+│   │   ├── job_description.py     # JobDescription schemas
+│   │   ├── matching.py            # Matching & ranking schemas
+│   │   ├── resume.py              # Resume response schema
+│   │   └── user.py                # User & token schemas
 │   ├── services/
-│   │   ├── resume_analyzer.py     # Education & experience regex extractors
-│   │   ├── resume_parser.py       # PDF (PyMuPDF) & DOCX text extraction
-│   │   └── skill_extractor.py     # Canonical skill alias matching
-│   └── main.py                    # FastAPI app, lifespan, home & candidate routes
-├── tests/                         # Test suite directory
-├── uploads/                       # Uploaded resume files (created at runtime)
-├── alembic.ini                    # Alembic configuration
-├── create_tables.py               # Standalone table creation helper
-├── pyproject.toml                 # Project metadata and dependencies
-├── test_db_connection.py          # PostgreSQL connectivity check (SELECT 1)
-└── .env.example                   # Environment variable template
+│   │   ├── matcher.py             # Deterministic matching & ranking engine
+│   │   ├── resume_analyzer.py     # Education & non-overlapping experience extractors
+│   │   ├── resume_parser.py       # PDF (PyMuPDF/OCR) & DOCX text extractor
+│   │   └── skill_extractor.py     # Canonical keyword/alias skill extractor
+│   └── main.py                    # FastAPI app, CORS, lifespan, candidate routes
+├── frontend/
+│   ├── src/
+│   │   ├── api/client.ts          # Typed API client with JWT injection
+│   │   ├── components/            # Layout, ScoreGauge, MatchCard
+│   │   ├── pages/                 # Auth, Dashboard, Candidates, Resumes, Jobs, Screening
+│   │   ├── styles/global.css      # Application styles
+│   │   ├── types/api.ts           # TypeScript interfaces
+│   │   ├── App.tsx                # Root authenticated application router
+│   │   └── main.tsx               # React entry point
+│   ├── .env.example               # Frontend API URL template
+│   ├── package.json
+│   └── vite.config.ts
+├── tests/
+│   ├── test_services.py           # Unit tests for extractors, parser, and matcher
+│   └── test_api.py                # FastAPI + PostgreSQL integration tests
+├── alembic.ini
+├── pyproject.toml
+├── test_db_connection.py
+└── .env.example
 ```
 
 ---
 
-## Installation and Setup
+## Local Setup & Running
 
 ### 1. Clone the Repository
 ```bash
@@ -108,69 +137,70 @@ git clone https://github.com/rakeshmeesala95536-svg/ai-resume-screening-system.g
 cd ai-resume-screening-system
 ```
 
-### 2. Install Dependencies with `uv`
-```bash
-uv sync
-```
-
-### 3. Configure Environment Variables
-Copy `.env.example` to `.env` and fill in your local values:
-```bash
-cp .env.example .env
-```
-
-`.env.example` variables:
-```env
-DATABASE_URL=postgresql+psycopg://<username>:<password>@localhost:5432/resume_screening_db
-SECRET_KEY=<your-long-random-secret-key>
-ALGORITHM=HS256
-ACCESS_TOKEN_EXPIRE_MINUTES=30
-```
-
-> **Note:** Never commit `.env` or expose real database credentials, passwords, or secret keys.
-
----
-
-## Database Setup
-
-1. Ensure PostgreSQL is running locally on port `5432` and create the `resume_screening_db` database.
-2. Verify database connectivity:
+### 2. Backend Setup
+1. Install Python dependencies (and ensure `pymupdf` and `python-docx` are available in the virtual environment):
+   ```bash
+   uv sync
+   ```
+2. Configure environment variables:
+   ```bash
+   cp .env.example .env
+   ```
+   Update `.env` with your PostgreSQL connection string and JWT secret:
+   ```env
+   DATABASE_URL=postgresql+psycopg://<username>:<password>@localhost:5432/resume_screening_db
+   SECRET_KEY=<your-long-random-secret-key>
+   ALGORITHM=HS256
+   ACCESS_TOKEN_EXPIRE_MINUTES=30
+   ```
+3. Ensure PostgreSQL is running locally on port `5432` with the `resume_screening_db` database created, then verify connectivity and apply migrations:
    ```bash
    uv run python test_db_connection.py
-   ```
-3. Check the current Alembic migration state:
-   ```bash
-   uv run alembic current
-   ```
-4. Generate a new migration after model changes and apply migrations:
-   ```bash
-   uv run alembic revision --autogenerate -m "describe your change"
    uv run alembic upgrade head
    ```
+4. Start the FastAPI server:
+   ```bash
+   uv run uvicorn app.main:app --reload
+   ```
+   - Swagger UI: `http://127.0.0.1:8000/docs`
+   - ReDoc: `http://127.0.0.1:8000/redoc`
 
-*(Note: `app/main.py` also calls `Base.metadata.create_all(bind=engine)` during application startup lifespan.)*
+### 3. Frontend Setup
+1. Install frontend dependencies:
+   ```bash
+   cd frontend
+   npm install
+   ```
+2. (Optional) Copy `.env.example` to `.env` if your backend runs on a non-default URL (`http://127.0.0.1:8000` is the default):
+   ```bash
+   cp .env.example .env
+   ```
+3. Start the React development server:
+   ```bash
+   npm run dev
+   ```
+   Open `http://127.0.0.1:5173` in your browser.
 
 ---
 
-## Running the Application
+## Running Tests
 
-Start the FastAPI development server:
+### Backend Unit & Integration Tests
+The test suite runs against PostgreSQL using rolled-back transactions and temporary upload directories so existing database records are preserved:
 ```bash
-uv run fastapi dev app/main.py
+python -m unittest discover -s tests -v
 ```
+*(Or via the project virtual environment: `.venv\Scripts\python.exe -m unittest discover -s tests -v` on Windows.)*
 
-Or run with Uvicorn directly:
+### Frontend Type-Check & Production Build
 ```bash
-uv run uvicorn app.main:app --reload
+cd frontend
+npm run build
 ```
-
-Once running, access the interactive API documentation:
-- **Swagger UI:** `http://127.0.0.1:8000/docs`
-- **ReDoc:** `http://127.0.0.1:8000/redoc`
 
 ---
 
-## API Endpoints
+## API Documentation
 
 ### General
 | Method | Endpoint | Description |
@@ -181,29 +211,49 @@ Once running, access the interactive API documentation:
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
 | `POST` | `/auth/register` | Register a new user account |
-| `POST` | `/auth/login` | Authenticate user and return a JWT access token |
-| `GET` | `/auth/me` | Get the currently authenticated user (Bearer token required) |
+| `POST` | `/auth/login` | Authenticate user and return a JWT bearer token |
+| `GET` | `/auth/me` | Return the authenticated user (Bearer token required) |
 
 ### Candidates
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
 | `POST` | `/candidates` | Create a new candidate profile |
-| `GET` | `/candidates` | Retrieve all candidate profiles |
+| `GET` | `/candidates` | List all candidate profiles |
+| `GET` | `/candidates/{candidate_id}` | Retrieve a single candidate profile |
 
 ### Resumes (`/resumes`)
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
-| `POST` | `/resumes/upload` | Upload a PDF/DOCX resume for a `candidate_id`, extract text, skills, education, and experience, and save the resume record |
+| `POST` | `/resumes/upload?candidate_id={uuid}` | Upload a `.pdf` or `.docx` resume, extract text/skills/education/experience, and persist to PostgreSQL |
+| `GET` | `/resumes/` | List all uploaded resumes |
+| `GET` | `/resumes/candidate/{candidate_id}` | List resumes belonging to a candidate |
+| `GET` | `/resumes/{resume_id}` | Retrieve a single resume record |
+
+### Job Descriptions (`/job-descriptions`)
+| Method | Endpoint | Description |
+| :--- | :--- | :--- |
+| `POST` | `/job-descriptions/` | Create a job description and extract required technical skills |
+| `GET` | `/job-descriptions/` | List all job descriptions (newest first) |
+| `GET` | `/job-descriptions/{job_id}` | Retrieve a single job description |
+
+### Matching & Ranking (`/matching`)
+| Method | Endpoint | Description |
+| :--- | :--- | :--- |
+| `POST` | `/matching/jobs/{job_id}` | Match all or selected candidates against a job description (supports custom `skill_weight`, `experience_weight`, `min_score`, `limit`) |
+| `GET` | `/matching/jobs/{job_id}/ranked` | Retrieve ranked candidates for a job description ordered highest match score first |
+| `GET` | `/matching/candidates/{candidate_id}` | Retrieve an individual candidate's matching results across all job descriptions |
+| `GET` | `/matching/jobs/{job_id}/candidates/{candidate_id}` | Retrieve an individual candidate's detailed match score and skill/experience breakdown for a specific job |
 
 ---
 
-## Future Enhancements
+## Screenshots
 
-- **Job Description Processing:** Create job posting models and extract required skills and experience criteria from job descriptions.
-- **AI-Based Resume–Job Matching:** Use NLP/LLM embeddings and semantic similarity to match candidate profiles against job requirements.
-- **Candidate Scoring & Ranking:** Compute weighted match scores and expose ranked candidate endpoints per job.
-- **Frontend Dashboard:** Build a web UI for recruiters to upload resumes, manage candidates, and review rankings.
-- **Testing & Deployment:** Expand automated unit/integration tests in `tests/`, containerize with Docker, and add CI/CD deployment workflows.
+> Add screenshots of the running application before publishing:
+
+- **Login & Registration:** `![Login Page](docs/screenshots/login.png)` *(placeholder)*
+- **Recruiting Dashboard:** `![Dashboard](docs/screenshots/dashboard.png)` *(placeholder)*
+- **Candidate Screening & Ranking:** `![Screening & Ranking](docs/screenshots/screening-ranking.png)` *(placeholder)*
+- **Resume Upload & Extraction:** `![Resume Upload](docs/screenshots/resume-upload.png)` *(placeholder)*
 
 ---
 

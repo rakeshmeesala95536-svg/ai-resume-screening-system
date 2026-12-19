@@ -1,4 +1,6 @@
 
+import uuid
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
@@ -70,3 +72,29 @@ def get_job_descriptions(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to retrieve job descriptions.",
         ) from exc
+
+
+@router.get(
+    "/{job_id}",
+    response_model=JobDescriptionResponse,
+)
+def get_job_description(
+    job_id: uuid.UUID,
+    db: Session = Depends(get_db),
+):
+    """Retrieve a single job description by ID."""
+    try:
+        job = db.get(JobDescription, job_id)
+    except SQLAlchemyError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to retrieve job description.",
+        ) from exc
+
+    if job is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Job description not found.",
+        )
+
+    return job

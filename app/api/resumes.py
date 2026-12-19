@@ -2,13 +2,15 @@
 import uuid
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
+from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.database.session import get_db
 from app.models.candidate import Candidate
 from app.models.resume import Resume
+from app.schemas.resume import ResumeResponse
 from app.services.resume_parser import extract_resume_text
 from app.services.skill_extractor import extract_skills
 from app.services.resume_analyzer import (
@@ -141,3 +143,63 @@ async def upload_resume(
 
     finally:
         await file.close()
+
+
+@router.get("/", response_model=list[ResumeResponse])
+def list_resumes(db: Session = Depends(get_db)):
+    """Retrieve all uploaded resumes."""
+    try:
+        return db.scalars(select(Resume)).all()
+    except SQLAlchemyError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to retrieve resumes from database.",
+        ) from exc
+
+
+@router.get("/candidate/{candidate_id}", response_model=list[ResumeResponse])
+def list_candidate_resumes(
+    candidate_id: uuid.UUID,
+    db: Session = Depends(get_db),
+):
+    """Retrieve all resumes belonging to a specific candidate."""
+    try:
+        candidate = db.get(Candidate, candidate_id)
+        if candidate is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Candidate not found.",
+            )
+        return db.scalars(
+            select(Resume).where(Resume.candidate_id == candidate_id)
+        ).all()
+    except HTTPException:
+        raise
+    except SQLAlchemyError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to retrieve candidate resumes.",
+        ) from exc
+
+
+@router.get("/{resume_id}", response_model=ResumeResponse)
+def get_resume(
+    resume_id: uuid.UUID,
+    db: Session = Depends(get_db),
+):
+    """Retrieve a single uploaded resume by ID."""
+    try:
+        resume = db.get(Resume, resume_id)
+    except SQLAlchemyError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to retrieve resume from database.",
+        ) from exc
+
+    if resume is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Resume not found.",
+        )
+
+    return resume
